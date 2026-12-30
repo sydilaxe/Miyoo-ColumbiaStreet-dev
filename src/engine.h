@@ -64,6 +64,12 @@ typedef struct {
     int min, max, def;
 } ParamDef;
 
+/* SELECT's random beats: how far they stray, and the parts it can leave alone.
+ * TIGHT keeps to one break, a bar-locked rhythm and mild sound settings; LOOSE
+ * mixes breaks and lets the ghost hits drift; WILD draws everything freely. */
+enum { FEEL_TIGHT, FEEL_LOOSE, FEEL_WILD, NFEEL };
+enum { GEN_RHYTHM, GEN_BREAKS, GEN_SOUND, GEN_BASSLINE, GEN_BASSSND, GEN_KEY, NGEN };
+
 /* one pattern: what the slots A..H store and recall */
 typedef struct {
     Cell cell[NV][NROW];
@@ -84,6 +90,8 @@ typedef struct {
     uint8_t slot_used[NSLOT];
     /* v0.2: new fields go at the end, so an older save still loads */
     int out_mode, clk_side, clk_ppqn, clk_width;
+    /* after v0.3: the RANDOM page; gen_keep[GEN_..] = 1 leaves that part alone */
+    int gen_feel, gen_keep[NGEN];
 } Song;
 
 /* Shared between UI and audio thread. The UI writes these only while
@@ -135,7 +143,8 @@ double engine_steps_per_frame(void); /* how far the position moves each frame */
 int euclid_hit(const Cell *c, int step);
 void euclid_permute(Cell *c);
 void song_default(void);
-void pattern_generate(Pattern *p, unsigned seed); /* a fresh jungle pattern */
+/* a fresh jungle pattern; the parts set in keep (NGEN flags, or NULL for none) stay as p has them */
+void pattern_generate(Pattern *p, unsigned seed, int feel, const int *keep);
 void song_clamp(void); /* after the banks change, keep params in range */
 int song_save(const char *path);
 int song_load(const char *path);

@@ -10,7 +10,7 @@ enum {
     BTN_COUNT
 };
 
-enum { PAGE_PATTERN, PAGE_CHOP, PAGE_BASS, PAGE_MIX, PAGE_SONG, PAGE_COUNT };
+enum { PAGE_PATTERN, PAGE_CHOP, PAGE_BASS, PAGE_MIX, PAGE_SONG, PAGE_RANDOM, PAGE_COUNT };
 
 /* Set by the platform to serialise UI edits against the audio callback. */
 extern void (*ui_lock)(void);

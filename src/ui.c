@@ -35,7 +35,7 @@ void (*ui_unlock)(void) = nop;
 
 static const uint32_t vcol[NV] = {0xff5a46, 0xffb428, 0x5adc8c, 0x46b4ff, 0xb478ff};
 static const char *const row_names[NROW] = {"HIT", "ROLL", "ALT"};
-static const char *const page_names[PAGE_COUNT] = {"PATTERN", "CHOP", "BASS", "MIX", "SONG"};
+static const char *const page_names[PAGE_COUNT] = {"PATTERN", "CHOP", "BASS", "MIX", "SONG", "RANDOM"};
 static const char *const sync_mode_names[NSYNCMODE] = {"OFF", "AUTO", "LEAD", "FOLLOW"};
 
 static int page;
@@ -69,6 +69,25 @@ static const char *const mxm_names[NMXM] = {"LEVEL", "GLUE", "DRIVE", "VERB", "T
 #define SG_OUT (NSLOT + 2) /* OUTPUT, CLOCK ON, PPQN, PULSE: left / right picks one */
 #define SG_N (NSLOT + 3)
 static int out_f;
+
+/* random page rows: FEEL, then the parts SELECT rolls or keeps (GEN_..) */
+#define NRND (1 + NGEN)
+static int rnd_cur;
+static const char *const feel_names[NFEEL] = {"TIGHT", "LOOSE", "WILD"};
+static const char *const feel_help[NFEEL] = {
+    "ONE BREAK, LOCKED TO THE BAR",
+    "MIXES BREAKS, GHOSTS MAY DRIFT",
+    "ANYTHING GOES",
+};
+static const char *const gen_names[NGEN] = {"RHYTHM", "BREAKS", "SOUND", "BASS LINE", "BASS SOUND", "KEY"};
+static const char *const gen_help[NGEN] = {
+    "HIT, ROLL AND ALT OF BRK1-4",
+    "BREAK, SLICE, MODE, RANGE",
+    "PITCH, LENGTH, FILTER, BITS, RATE, COMP",
+    "CELLS, RIFF, LENGTH, GLIDE",
+    "WAVE, CUTOFF, RESO, WIDTH, DRIVE",
+    "THE BASS ROOT NOTE",
+};
 
 static void say(const char *fmt, ...)
 {
@@ -176,11 +195,19 @@ static void keep_mutes(Pattern *p, const uint8_t *mute) { memcpy(p->mute, mute, 
 
 static void generate(void)
 {
+    int kept = 0;
+    for (int i = 0; i < NGEN; i++)
+        kept += song.gen_keep[i];
+    if (kept == NGEN) {
+        say("ALL PARTS ARE SET TO KEEP");
+        return;
+    }
     uint8_t mute[NV];
     memcpy(mute, song.pat.mute, sizeof mute);
     undo_pat = song.pat;
     have_undo = 1;
-    pattern_generate(&song.pat, (unsigned)(now_ms * 2654435761u) ^ (unsigned)rand());
+    pattern_generate(&song.pat, (unsigned)(now_ms * 2654435761u) ^ (unsigned)rand(), song.gen_feel,
+                     song.gen_keep);
     keep_mutes(&song.pat, mute);
     song_clamp();
     say("NEW BEAT  (R2+SELECT: UNDO)");
@@ -393,6 +420,22 @@ static void song_action(int b, int repeats)
     }
 }
 
+static void random_action(int b)
+{
+    switch (b) {
+    case BTN_UP: rnd_cur = wrap(rnd_cur - 1, NRND); break;
+    case BTN_DOWN: rnd_cur = wrap(rnd_cur + 1, NRND); break;
+    case BTN_A:
+    case BTN_X:
+    case BTN_Y:
+        if (rnd_cur == 0)
+            song.gen_feel = wrap(song.gen_feel + (b == BTN_Y ? -1 : 1), NFEEL);
+        else
+            song.gen_keep[rnd_cur - 1] = !song.gen_keep[rnd_cur - 1];
+        break;
+    }
+}
+
 static void action(int b, int repeats)
 {
     if (held[BTN_R2] && is_dpad(b))
@@ -430,6 +473,7 @@ static void action(int b, int repeats)
     case PAGE_BASS: bass_action(b, repeats); break;
     case PAGE_MIX: mix_action(b, repeats); break;
     case PAGE_SONG: song_action(b, repeats); break;
+    case PAGE_RANDOM: random_action(b); break;
     }
 }
 
@@ -455,7 +499,8 @@ static int repeatable(int b)
     if (held[BTN_R2])
         return 0;
     if (b == BTN_X || b == BTN_Y)
-        return page != PAGE_SONG || song_cur == SG_TEMPO || (song_cur == SG_OUT && out_f >= 2);
+        return (page != PAGE_SONG && page != PAGE_RANDOM) || (page == PAGE_SONG && song_cur == SG_TEMPO) ||
+                (page == PAGE_SONG && song_cur == SG_OUT && out_f >= 2);
     return 0;
 }
 
@@ -566,15 +611,15 @@ static void draw_header(void)
     gfx_text(20, 2, "COL", C_TEXT, FONT_LARGE);
     gfx_text(20 + gfx_text_w("COL", FONT_LARGE) + 4, 2, "ST", C_ACCENT, FONT_LARGE);
 
-    int x = 118;
+    int x = 114;
     for (int p = 0; p < PAGE_COUNT; p++) {
-        int w = gfx_text_w(page_names[p], FONT_SMALL) + 14;
+        int w = gfx_text_w(page_names[p], FONT_SMALL) + 8;
         if (p == page)
             gfx_fill(x, 10, w, 24, C_ACCENT);
         else
             gfx_rect(x, 10, w, 24, 1, C_LINE);
-        gfx_text(x + 7, 11, page_names[p], p == page ? 0x000000 : C_DIM, FONT_SMALL);
-        x += w + 5;
+        gfx_text(x + 4, 11, page_names[p], p == page ? 0x000000 : C_DIM, FONT_SMALL);
+        x += w + 3;
     }
 
     char bpm[16];
@@ -614,6 +659,7 @@ static void draw_footer(void)
         "DPAD:SELECT  X/Y:+/-  A:PLAY  B:MUTE",
         "DPAD:SELECT  X/Y:+/-  A:MUTE  B:SOLO",
         "A:LOAD  X:SAVE  R2+Y:CLEAR",
+        "^v:SELECT  X/Y:CHANGE  R2+SEL:UNDO",
     };
     const char *hint = hints[page];
     if (page == PAGE_SONG && song_cur >= NSLOT)
@@ -966,6 +1012,22 @@ static void draw_song(void)
     gfx_text(12, y + 164, "SLOTS LOAD AT THE NEXT BAR WHILE PLAYING", C_DIM, FONT_SMALL);
 }
 
+/* ------- RANDOM */
+
+static void draw_random(void)
+{
+    gfx_text(12, BODY_Y + 2, "WHAT SELECT DOES WHEN IT MAKES A NEW BEAT", C_DIM, FONT_SMALL);
+    for (int r = 0; r < NRND; r++) {
+        int y = BODY_Y + 32 + r * 48, sel = rnd_cur == r, keep = r && song.gen_keep[r - 1];
+        gfx_fill(8, y, 624, 42, sel ? C_PANEL2 : C_PANEL);
+        gfx_rect(8, y, 624, 42, sel ? 2 : 1, sel ? C_ACCENT : C_LINE);
+        gfx_text(20, y + 10, r ? gen_names[r - 1] : "FEEL", sel ? C_TEXT : C_DIM, FONT_SMALL);
+        gfx_text(140, y + 10, r ? gen_help[r - 1] : feel_help[song.gen_feel], C_DIM, FONT_SMALL);
+        text_r(620, y + 10, r == 0 ? feel_names[song.gen_feel] : keep ? "KEEP" : "NEW", keep ? C_SOLO : C_TEXT,
+               FONT_SMALL);
+    }
+}
+
 static void draw_fx_overlay(void)
 {
     static const char *const names[] = {"REPEAT 1/8", "REPEAT 1/16", "REVERSE", "TAPE STOP"};
@@ -1032,6 +1094,7 @@ void ui_draw(uint32_t *fb)
     case PAGE_BASS: draw_bass(); break;
     case PAGE_MIX: draw_mix(); break;
     case PAGE_SONG: draw_song(); break;
+    case PAGE_RANDOM: draw_random(); break;
     }
     draw_footer();
     draw_fx_overlay();

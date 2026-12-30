@@ -80,6 +80,10 @@ jobs:
           awk '/^bits  4:/ { exit !($3 + 0 <= 16) }' $r
           grep -q "^comp: .*(want over 6: 1)" $r
           grep -q "^generator: 199 seeds, 0 identical pairs, 0 out of range" $r
+          grep -q "^feel: .*(want all TIGHT, fewest WILD: 1)" $r
+          grep -q "^keep: 18 of 18 parts kept, the rest changed 18, everything kept 3" $r
+          grep -q "^save/load random settings: 1" $r
+          grep -q "^save compat v0.3: 1, bpm 152, ppqn 24, feel 0" $r
           grep -q "^save/load: 1, same 1, bpm 163.5, bits 7, slot D used 1" $r
           grep -q "^bass voices: 24, 0 silent (want 0)" $r
           grep -q "^select: new beat 1, mutes kept 1, mixer kept 1; undo back 1, mutes kept 1" $r

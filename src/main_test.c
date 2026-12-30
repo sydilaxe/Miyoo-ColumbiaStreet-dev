@@ -73,7 +73,10 @@ static const Ev script[] = {
     PRESS(21400, BTN_LEFT), PRESS(21500, BTN_A),
     SHOT(21600, "song"),
     /* the generated beat on the pattern page */
-    PRESS(23000, BTN_R1),
+    PRESS(22500, BTN_R1), PRESS(22600, BTN_DOWN), PRESS(22700, BTN_DOWN), PRESS(22800, BTN_X),
+    SHOT(22900, "random"),
+    PRESS(22950, BTN_X),
+    PRESS(23050, BTN_R1),
     PRESS(23200, BTN_SELECT),
     SHOT(25000, "pattern_generated"),
     PRESS(29900, BTN_START),
@@ -448,20 +451,82 @@ int main(int argc, char **argv)
         P[B_COMP] = 0;
     }
 
-    /* ---- generator: in range, and different seeds differ */
+    /* ---- generator: in range, and different seeds differ, at every FEEL */
     {
-        Pattern a, c;
+        static Pattern a, c;
         int same = 0, bad = 0;
-        for (unsigned s = 1; s < 200; s++) {
-            pattern_generate(&a, s);
-            pattern_generate(&c, s + 1000);
-            same += !memcmp(&a, &c, sizeof a);
-            song.pat = a;
-            Pattern before = song.pat;
-            song_clamp();
-            bad += memcmp(&before, &song.pat, sizeof before) != 0;
-        }
+        for (int feel = 0; feel < NFEEL; feel++)
+            for (unsigned s = 1; s < 200; s++) {
+                pattern_generate(&a, s, feel, NULL);
+                pattern_generate(&c, s + 1000, feel, NULL);
+                same += !memcmp(&a, &c, sizeof a);
+                song.pat = a;
+                Pattern before = song.pat;
+                song_clamp();
+                bad += memcmp(&before, &song.pat, sizeof before) != 0;
+            }
         printf("generator: 199 seeds, %d identical pairs, %d out of range (want 0 0)\n", same, bad);
+    }
+
+    /* ---- the FEELs: how many beats have one break for the kick, snare and ghosts,
+     * kicks and ghosts off the backbeat, a running break that stays on the bar with
+     * its backbeats in, a two-bar loop (the walk included), and the bass on the one */
+    {
+        static const char *const nm[NFEEL] = {"TIGHT", "LOOSE", "WILD"};
+        enum { N = 1000 };
+        int ok[NFEEL] = {0};
+        for (int feel = 0; feel < NFEEL; feel++)
+            for (unsigned s = 1; s <= N; s++) {
+                Pattern p;
+                pattern_generate(&p, s, feel, NULL);
+                int good = p.param[0][B_BANK] == p.param[1][B_BANK] && p.param[0][B_BANK] == p.param[2][B_BANK];
+                int walk = 0;
+                for (int i = 0; i < 32; i++) {
+                    int f[NV];
+                    for (int v = 0; v < NV; v++) {
+                        f[v] = 0;
+                        for (int r = 0; r < NROW; r++)
+                            f[v] |= p.cell[v][r].on && euclid_hit(&p.cell[v][r], i);
+                    }
+                    if (i % 16 == 4 || i % 16 == 12)
+                        good &= !f[0] && f[1] && !f[2] && (!p.cell[3][ROW_HIT].on || f[3]);
+                    walk += f[2];
+                }
+                good &= p.param[2][B_MODE] == MODE_WALK && walk % p.param[2][B_RANGE] == 0;
+                for (int v = 0; v < NV; v++)
+                    for (int r = 0; r < NROW; r++)
+                        good &= !p.cell[v][r].on || 32 % p.cell[v][r].steps == 0;
+                good &= !p.cell[3][ROW_HIT].on || banks[p.param[3][B_BANK]].steps % 16 == 0;
+                good &= euclid_hit(&p.cell[V_BASS][ROW_HIT], 0);
+                ok[feel] += good;
+            }
+        printf("feel: beats that fit together: %s %d, %s %d, %s %d of %d (want all TIGHT, fewest WILD: %d)\n", nm[0], ok[0],
+               nm[1], ok[1], nm[2], ok[2], N, ok[0] == N && ok[1] < N && ok[2] < ok[1]);
+    }
+
+    /* ---- KEEP: each part alone stays as it was while the rest changes, and all six are the whole pattern */
+    {
+        int kept = 0, moved = 0, all = 0;
+        static const int probe[NGEN][2] = {{-1, 0}, {0, B_SLICE}, {0, B_PITCH}, {V_BASS, S_LEN}, {V_BASS, S_CUT}, {V_BASS, S_ROOT}};
+        for (int feel = 0; feel < NFEEL; feel++) {
+            for (int g = 0; g < NGEN; g++) {
+                int keep[NGEN] = {0}, v = probe[g][0], q = probe[g][1];
+                keep[g] = 1;
+                song_default();
+                Pattern was = song.pat;
+                if (v >= 0) /* a value the generator doesn't make */
+                    was.param[v][q] = g == GEN_KEY ? 1 : g == GEN_BREAKS ? 5 : g == GEN_SOUND ? -3 : g == GEN_BASSLINE ? 1 : 99;
+                Pattern p = was;
+                pattern_generate(&p, 7, feel, keep);
+                kept += v >= 0 ? p.param[v][q] == was.param[v][q] : !memcmp(p.cell, was.cell, sizeof p.cell[0] * NBRK);
+                moved += memcmp(&p, &was, sizeof p) != 0;
+            }
+            int keep[NGEN] = {1, 1, 1, 1, 1, 1};
+            Pattern p = song.pat;
+            pattern_generate(&p, 7, feel, keep);
+            all += !memcmp(p.cell, song.pat.cell, sizeof p.cell) && !memcmp(p.param, song.pat.param, sizeof p.param);
+        }
+        printf("keep: %d of 18 parts kept, the rest changed %d, everything kept %d (want 18 18 3)\n", kept, moved, all);
     }
 
     /* ---- save and load keep the pattern, banks by name */
@@ -469,12 +534,15 @@ int main(int argc, char **argv)
         song_default();
         song.pat.param[2][B_BITS] = 7;
         song.bpm = 163.5f;
+        song.gen_feel = FEEL_LOOSE;
+        song.gen_keep[GEN_KEY] = 1;
         slot_save(3);
         snprintf(path, sizeof path, "%s/test.sav", out);
         int ok = song_save(path);
         Song before = song;
         song_default();
         ok &= song_load(path);
+        printf("save/load random settings: %d (want 1)\n", song.gen_feel == FEEL_LOOSE && song.gen_keep[GEN_KEY] == 1);
         printf("save/load: %d, same %d, bpm %.1f, bits %d, slot D used %d\n", ok,
                !memcmp(&before.pat, &song.pat, sizeof song.pat), song.bpm, song.pat.param[2][B_BITS],
                song.slot_used[3]);
@@ -502,6 +570,31 @@ int main(int argc, char **argv)
         int ok = song_load(p1);
         printf("save compat v0.1: %d, bpm %.0f, output %d, ppqn %d, pulse %d\n", ok, song.bpm, song.out_mode,
                clk_ppqn_value(song.clk_ppqn), song.clk_width);
+    }
+
+    /* ---- a v0.3 save (without the RANDOM page) loads, with its output settings */
+    {
+        song_default();
+        song.bpm = 152.f;
+        song.clk_ppqn = 5;
+        song.gen_feel = FEEL_WILD;
+        song_save(path);
+        FILE *f = fopen(path, "rb");
+        static unsigned char buf[sizeof(Song) + 4096];
+        size_t got = fread(buf, 1, sizeof buf, f);
+        fclose(f);
+        uint32_t v2 = (uint32_t)offsetof(Song, gen_feel);
+        memcpy(buf + 4, &v2, 4);
+        memmove(buf + v2, buf + sizeof(Song), got - sizeof(Song));
+        char p2[600];
+        snprintf(p2, sizeof p2, "%s/v03.sav", out);
+        f = fopen(p2, "wb");
+        fwrite(buf, 1, got - (sizeof(Song) - v2), f);
+        fclose(f);
+        song_default();
+        int ok = song_load(p2);
+        printf("save compat v0.3: %d, bpm %.0f, ppqn %d, feel %d\n", ok, song.bpm, clk_ppqn_value(song.clk_ppqn),
+               song.gen_feel);
     }
 
     /* ---- mono + clock: the pulses' count, spacing and width on the clock

@@ -98,7 +98,7 @@ These work on every page:
 | --- | --- |
 | L1 / R1 | Previous / next page |
 | START | Play / stop |
-| SELECT | A new jungle beat on all five channels, keeping the mutes and the mixer; R2+SELECT undoes it |
+| SELECT | A new jungle beat, keeping the mutes and the mixer; the RANDOM page sets how it is made. R2+SELECT undoes it |
 | L2 (hold) | Low-pass sweep, closing over the time set on MIX > MASTER > L2 |
 | R2 + up / right | Repeat the last 1/8 / 1/16 |
 | R2 + left / down | Reverse / tape stop |
@@ -108,7 +108,7 @@ These work on every page:
 When a new version is out, a prompt covers the page: A updates and restarts, B (or MENU) says
 not now. The sequencer keeps playing, and the rest of the buttons wait until it closes.
 
-The pages are PATTERN, CHOP, BASS, MIX and SONG. The footer shows each page's keys.
+The pages are PATTERN, CHOP, BASS, MIX, SONG and RANDOM. The footer shows each page's keys.
 
 - **PATTERN**: a 5 × 3 grid of cells, one row per channel. The d-pad picks a cell. A turns it
   on or off, X / Y add or remove hits. Hold B and press up / down to change the length (1-32
@@ -138,6 +138,14 @@ The pages are PATTERN, CHOP, BASS, MIX and SONG. The footer shows each page's ke
   pattern into it, R2+Y clears it. Below them are the tempo, the Wi-Fi sync mode and the
   output row (OUTPUT, CLOCK ON, PPQN, PULSE): left / right picks a setting, X / Y changes it.
   Under them, USB LINK says whether a Brick leads this unit over USB (see below).
+- **RANDOM**: what SELECT does. Up / down picks a row, X / Y (or A) change it. The settings are
+  saved with the song.
+  - **FEEL**: TIGHT (the default) takes the kick, snare and ghost hits from one break, keeps the
+    backbeat clear for the snare, stays locked to the bar, starts the bass on the one and only
+    colours the sound lightly. LOOSE mixes breaks, adds odd-length ALT cells and random slices.
+    WILD draws nearly everything freely.
+  - **RHYTHM, BREAKS, SOUND, BASS LINE, BASS SOUND, KEY**: NEW makes that part afresh, KEEP leaves
+    it as it is. For example, KEEP everything but BREAKS to try other slices in the same beat.
 
 ## Wi-Fi sync
 
